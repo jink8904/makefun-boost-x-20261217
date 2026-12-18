@@ -1,53 +1,71 @@
-// main.ts — validate POSTS.json for the make.fun Boost X bounty entry:
-// an object with a "posts" array of 1-4 non-empty URL strings.
-// Node 22.18+ standard library only; no network access, exits 0 on success.
+// Entry checker for the daily Boost X bounty.
+//
+// POSTS.json sits next to this file and holds one object shaped like
+// { "posts": ["https://x.com/...", ...] } with between one and four
+// links. This script reads that file, sanity-checks every link, echoes
+// the list back with a total, and finishes quietly with status 0 when
+// everything looks right. Anything unexpected stops the run with a
+// plain-language explanation on stderr and a non-zero status.
+//
+// Runtime: Node 22.18 or newer, built-in modules only, no network.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function fail(message: string): never {
-  console.error(`error: ${message}`);
+const MAX_POSTS = 4;
+
+function stop(reason: string): never {
+  console.error(`main.ts: ${reason}`);
   process.exit(1);
 }
 
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "object" && value !== null;
-}
+function loadPosts(): string[] {
+  const folder = dirname(fileURLToPath(import.meta.url));
+  const target = join(folder, "POSTS.json");
 
-function validatePosts(data: unknown): string[] {
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    fail('POSTS.json must contain a JSON object with a "posts" array');
-  }
-  const record = data as Record<string, unknown>;
-  const list: unknown = record.posts;
-  if (!Array.isArray(list)) {
-    fail('POSTS.json "posts" must be an array of URL strings');
-  }
-  if (list.length < 1 || list.length > 4) {
-    fail(`POSTS.json must contain 1-4 posts, found ${list.length}`);
-  }
-  const posts: string[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const entry: unknown = list[i];
-    if (typeof entry !== "string" || entry.trim().length === 0) {
-      fail(`post ${i + 1} must be a non-empty URL string`);
-    }
-    posts.push(entry);
-  }
-  return posts;
-}
-
-function main(): void {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const postsPath = join(here, "POSTS.json");
   let raw: string;
-  try { raw = readFileSync(postsPath, "utf8"); } catch { fail(`could not read POSTS.json at ${postsPath}`); }
-  let data: unknown;
-  try { data = JSON.parse(raw); } catch { fail("POSTS.json is not valid JSON"); }
-  const posts = validatePosts(data);
-  for (const [index, url] of posts.entries()) console.log(`${index + 1}. ${url}`);
-  console.log(`${posts.length} post(s) validated`);
+  try {
+    raw = readFileSync(target, "utf8");
+  } catch {
+    stop(`could not open POSTS.json (looked in ${folder})`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    stop("POSTS.json is not valid JSON");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    stop('POSTS.json should be an object like { "posts": [...] }');
+  }
+
+  const list = (parsed as { posts?: unknown }).posts;
+  if (!Array.isArray(list)) {
+    stop('POSTS.json is missing its "posts" array');
+  }
+  if (list.length === 0 || list.length > MAX_POSTS) {
+    stop(`expected 1-${MAX_POSTS} posts, found ${list.length}`);
+  }
+
+  const urls: string[] = [];
+  list.forEach((item, index) => {
+    if (typeof item !== "string" || item.trim() === "") {
+      stop(`posts[${index}] is empty or not a string; paste the full post URL there`);
+    }
+    const url = item.trim();
+    if (urls.includes(url)) {
+      stop(`posts[${index}] repeats an earlier link (${url}); each post must be different`);
+    }
+    urls.push(url);
+  });
+  return urls;
 }
 
-main();
+const posts = loadPosts();
+posts.forEach((url, index) => {
+  console.log(`${index + 1}. ${url}`);
+});
+console.log(`${posts.length} post(s) checked, all good`);
