@@ -18,3 +18,4 @@ node main.ts
 
 This reads `POSTS.json`, checks that it holds 1-4 post URLs, prints
 the entries, and exits with status 0 when everything is valid.
+Duplicate links are rejected, so each entry must point to a different post.
